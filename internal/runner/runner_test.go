@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -71,5 +73,29 @@ func TestRunMissingProgram(t *testing.T) {
 	_, err := Run([]string{"lag-no-such-program-xyz"}, nil, &bytes.Buffer{}, &bytes.Buffer{})
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("got %v, want ErrNotFound", err)
+	}
+}
+
+func TestRunMissingPathIsNotFound(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing-program")
+	if runtime.GOOS == "windows" {
+		missing += ".exe"
+	}
+	_, err := Run([]string{missing}, nil, &bytes.Buffer{}, &bytes.Buffer{})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("got %v, want ErrNotFound for a path that doesn't exist", err)
+	}
+}
+
+func TestRunSignalKilledChildExitsWith128PlusSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no POSIX signals on Windows")
+	}
+	rec, err := Run([]string{"sh", "-c", "kill -9 $$"}, nil, &bytes.Buffer{}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Exit != 137 {
+		t.Fatalf("got exit %d, want 137", rec.Exit)
 	}
 }

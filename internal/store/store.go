@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -44,11 +45,16 @@ func Append(path string, r Record) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(append(b, '\n')); err != nil {
+	line := append(b, '\n')
+	if !endsWithNewline(f) {
+		// A crashed write left a partial line; end it so this record stands alone.
+		line = append([]byte{'\n'}, line...)
+	}
+	if _, err := f.Write(line); err != nil {
 		f.Close()
 		return err
 	}
@@ -68,14 +74,31 @@ func Load(path string) ([]Record, error) {
 	defer f.Close()
 
 	var out []Record
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for sc.Scan() {
+	br := bufio.NewReader(f)
+	for {
+		line, err := br.ReadBytes('\n')
 		var r Record
-		if json.Unmarshal(sc.Bytes(), &r) != nil {
-			continue
+		if len(line) > 0 && json.Unmarshal(line, &r) == nil {
+			out = append(out, r)
 		}
-		out = append(out, r)
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
 	}
-	return out, sc.Err()
+}
+
+// endsWithNewline reports whether f is empty or its last byte is '\n'.
+func endsWithNewline(f *os.File) bool {
+	st, err := f.Stat()
+	if err != nil || st.Size() == 0 {
+		return true
+	}
+	var b [1]byte
+	if _, err := f.ReadAt(b[:], st.Size()-1); err != nil {
+		return true
+	}
+	return b[0] == '\n'
 }

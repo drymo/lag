@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"time"
 
 	"github.com/drymo/lag/internal/report"
@@ -96,6 +97,16 @@ func runCmd(args []string) int {
 		fmt.Fprintf(os.Stderr, "lag: %v\n%s", err, usage)
 		return 2
 	}
+	// Ctrl-C reaches the child too. Swallow it here so lag waits for the
+	// child, records the run, and exits with the child's code.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt)
+	defer signal.Stop(sigs)
+	go func() {
+		for range sigs {
+		}
+	}()
+
 	rec, err := runner.Run(cmd, os.Stdin, os.Stdout, os.Stderr)
 	if errors.Is(err, runner.ErrNotFound) {
 		fmt.Fprintf(os.Stderr, "lag: %v\n", err)

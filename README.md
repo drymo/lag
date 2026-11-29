@@ -53,7 +53,9 @@ go env GOOS  1     180ms  180ms  n/a     5%
 - It doesn't enforce budgets or fail your build. It only reports.
 - It doesn't produce a productivity score. Latency covers only the time you spend waiting.
 - It doesn't break a run into phases such as boot or test yet. That's planned for version 2.
-- It records a run only when the command starts. A missing program prints an error, exits 127, and records nothing.
+- It records a run only when the command starts. A program that doesn't exist, including a bad path, prints an error, exits 127, and records nothing.
+- On Windows, WAIT counts CPU time of the direct child only, not the processes it spawns. A wrapper such as `npm test`, `cmd /c`, or `go build` shows close to 100% wait. On Linux, CPU time includes child processes that finished. Don't compare WAIT across the two systems.
+- A child killed by a signal makes `lag` exit with 128 plus the signal number, such as 137 for SIGKILL (Linux and WSL).
 
 ## Licence
 

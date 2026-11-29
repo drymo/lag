@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -73,5 +74,45 @@ func TestPathHonoursLagFile(t *testing.T) {
 	t.Setenv("LAG_FILE", "/tmp/custom.jsonl")
 	if got := Path(); got != "/tmp/custom.jsonl" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestLoadSurvivesVeryLongLine(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "runs.jsonl")
+	if err := Append(p, rec("a", 1)); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(strings.Repeat("x", 1_100_000) + "\n")
+	f.Close()
+	if err := Append(p, rec("b", 2)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(p)
+	if err != nil {
+		t.Fatalf("Load failed on a long line: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d records, want 2", len(got))
+	}
+}
+
+func TestAppendAfterUnterminatedLineKeepsNewRecord(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "runs.jsonl")
+	if err := os.WriteFile(p, []byte(`{"time":"2026-11-28T12:00:00Z","exi`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(p, rec("new", 7)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Tag != "new" {
+		t.Fatalf("got %+v, want exactly the new record", got)
 	}
 }

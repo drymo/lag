@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"os/exec"
+	"syscall"
 	"time"
 
 	"github.com/drymo/lag/internal/store"
@@ -26,7 +29,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) (store.Record
 
 	start := time.Now()
 	if err := cmd.Start(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return store.Record{}, fmt.Errorf("%w: %s", ErrNotFound, args[0])
 		}
 		return store.Record{}, err
@@ -42,7 +45,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) (store.Record
 	return store.Record{
 		Time:   start.UTC(),
 		Cmd:    append([]string(nil), args...),
-		Exit:   ps.ExitCode(),
+		Exit:   exitCode(ps),
 		WallMs: ms(wall),
 		UserMs: ms(ps.UserTime()),
 		SysMs:  ms(ps.SystemTime()),
@@ -50,3 +53,11 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) (store.Record
 }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+
+// exitCode returns the process exit code, or 128+N when signal N killed it.
+func exitCode(ps *os.ProcessState) int {
+	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	return ps.ExitCode()
+}
