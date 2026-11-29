@@ -2,6 +2,10 @@
 
 `lag` times any command and shows how long your development loop makes you wait.
 
+[![lag demo: three test runs, a build, a failing command, then lag report](docs/lag-demo.png)](docs/lag-demo.webm)
+
+Click the image to play the 36-second demo.
+
 You can't cut a wait you haven't measured. `lag` records each run, then reports p50 and p95 per command or tag, with the change since the previous window.
 
 ## Install
