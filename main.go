@@ -3,9 +3,12 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"time"
 
+	"github.com/drymo/lag/internal/report"
 	"github.com/drymo/lag/internal/runner"
 	"github.com/drymo/lag/internal/store"
 )
@@ -25,6 +28,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "run":
 		return runCmd(args[1:])
+	case "report":
+		return reportCmd(args[1:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return 2
@@ -54,6 +59,35 @@ func parseRunArgs(args []string) (tag string, cmd []string, err error) {
 		}
 	}
 	return "", nil, errors.New("missing -- before the command")
+}
+
+func reportCmd(args []string) int {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	since := fs.String("since", "7d", "window, such as 7d, 36h, or 90m")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	window, err := report.ParseSince(*since)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lag: %v\n", err)
+		return 2
+	}
+	recs, err := store.Load(store.Path())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lag: %v\n", err)
+		return 1
+	}
+	rows := report.Build(recs, time.Now(), window)
+	if *asJSON {
+		if err := report.WriteJSON(os.Stdout, rows); err != nil {
+			fmt.Fprintf(os.Stderr, "lag: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	report.WriteText(os.Stdout, rows)
+	return 0
 }
 
 func runCmd(args []string) int {
