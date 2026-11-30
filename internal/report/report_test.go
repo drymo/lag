@@ -144,3 +144,45 @@ func TestWriteJSONEmptyIsArray(t *testing.T) {
 		t.Fatalf("got %q, want []", got)
 	}
 }
+
+func TestWriteTextHideWaitOmitsColumn(t *testing.T) {
+	rows := Build([]store.Record{at(1, "t", []string{"x"}, 100, 0, 0)}, now, 7*24*time.Hour)
+	var b bytes.Buffer
+	WriteTextOpts(&b, rows, Options{HideWait: true})
+	if strings.Contains(b.String(), "WAIT") {
+		t.Fatalf("WAIT shown:\n%s", b.String())
+	}
+}
+
+func TestWriteTextShowsPromptedColumn(t *testing.T) {
+	rows := Build([]store.Record{at(1, "a", []string{"a"}, 100, 0, 0)}, now, 7*24*time.Hour)
+	var b bytes.Buffer
+	WriteTextOpts(&b, rows, Options{HideWait: true, Prompted: map[string]int{"a": 2, "only": 3}})
+	out := b.String()
+	if !strings.Contains(out, "PROMPTED") || !strings.Contains(out, "only") || !strings.Contains(out, "n/a") {
+		t.Fatalf("missing prompted data:\n%s", out)
+	}
+}
+
+func TestWriteJSONOptsOmitsWaitShare(t *testing.T) {
+	rows := Build([]store.Record{at(1, "a", []string{"a"}, 100, 0, 0)}, now, 7*24*time.Hour)
+	var b bytes.Buffer
+	if err := WriteJSONOpts(&b, rows, Options{HideWait: true, Prompted: map[string]int{"a": 1}}); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	if strings.Contains(out, "wait_share") || !strings.Contains(out, `"prompted": 1`) {
+		t.Fatalf("got:\n%s", out)
+	}
+}
+
+func TestWriteTextUnchangedWithZeroOptions(t *testing.T) {
+	rows := Build([]store.Record{at(1, "a", []string{"a"}, 100, 20, 10)}, now, 7*24*time.Hour)
+	var a, b bytes.Buffer
+	WriteText(&a, rows)
+	WriteTextOpts(&b, rows, Options{})
+	want := "KEY  RUNS  P50    P95    CHANGE  WAIT\na    1     100ms  100ms  n/a     70%\n"
+	if a.String() != want || b.String() != want {
+		t.Fatalf("got %q / %q", a.String(), b.String())
+	}
+}

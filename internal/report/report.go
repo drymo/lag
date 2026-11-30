@@ -140,31 +140,105 @@ func fmtMs(ms float64) string {
 	return fmt.Sprintf("%.0fms", ms)
 }
 
+// Options adjusts report output for sources without CPU data.
+type Options struct {
+	HideWait bool           // omit the WAIT column and wait_share field
+	Prompted map[string]int // when non-nil, add a PROMPTED column and field
+}
+
+// withPrompted appends rows for keys that only have prompted calls.
+func withPrompted(rows []Row, o Options) []Row {
+	if o.Prompted == nil {
+		return rows
+	}
+	seen := map[string]bool{}
+	for _, r := range rows {
+		seen[r.Key] = true
+	}
+	var extra []string
+	for k, n := range o.Prompted {
+		if n > 0 && !seen[k] {
+			extra = append(extra, k)
+		}
+	}
+	sort.Strings(extra)
+	out := append([]Row(nil), rows...)
+	for _, k := range extra {
+		out = append(out, Row{Key: k})
+	}
+	return out
+}
+
 // WriteText prints rows as an aligned table.
-func WriteText(w io.Writer, rows []Row) {
+func WriteText(w io.Writer, rows []Row) { WriteTextOpts(w, rows, Options{}) }
+
+// WriteTextOpts prints rows as an aligned table, honoring o.
+func WriteTextOpts(w io.Writer, rows []Row, o Options) {
+	rows = withPrompted(rows, o)
 	if len(rows) == 0 {
 		fmt.Fprintln(w, "no runs recorded")
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "KEY\tRUNS\tP50\tP95\tCHANGE\tWAIT")
+	head := "KEY\tRUNS\tP50\tP95\tCHANGE"
+	if !o.HideWait {
+		head += "\tWAIT"
+	}
+	if o.Prompted != nil {
+		head += "\tPROMPTED"
+	}
+	fmt.Fprintln(tw, head)
 	for _, r := range rows {
-		change := "n/a"
-		if r.DeltaPct != nil {
-			change = fmt.Sprintf("%+.0f%%", *r.DeltaPct)
+		p50, p95, change := "n/a", "n/a", "n/a"
+		if r.N > 0 {
+			p50, p95 = fmtMs(r.P50), fmtMs(r.P95)
+			if r.DeltaPct != nil {
+				change = fmt.Sprintf("%+.0f%%", *r.DeltaPct)
+			}
 		}
-		fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%.0f%%\n",
-			r.Key, r.N, fmtMs(r.P50), fmtMs(r.P95), change, r.WaitShare*100)
+		line := fmt.Sprintf("%s\t%d\t%s\t%s\t%s", r.Key, r.N, p50, p95, change)
+		if !o.HideWait {
+			line += fmt.Sprintf("\t%.0f%%", r.WaitShare*100)
+		}
+		if o.Prompted != nil {
+			line += fmt.Sprintf("\t%d", o.Prompted[r.Key])
+		}
+		fmt.Fprintln(tw, line)
 	}
 	tw.Flush()
 }
 
+type jsonRow struct {
+	Key       string   `json:"key"`
+	N         int      `json:"runs"`
+	P50       float64  `json:"p50_ms"`
+	P95       float64  `json:"p95_ms"`
+	PrevN     int      `json:"prev_runs"`
+	DeltaPct  *float64 `json:"p50_change_pct"`
+	WaitShare *float64 `json:"wait_share,omitempty"`
+	Prompted  *int     `json:"prompted,omitempty"`
+}
+
 // WriteJSON prints rows as a JSON array.
-func WriteJSON(w io.Writer, rows []Row) error {
-	if rows == nil {
-		rows = []Row{}
+func WriteJSON(w io.Writer, rows []Row) error { return WriteJSONOpts(w, rows, Options{}) }
+
+// WriteJSONOpts prints rows as a JSON array, honoring o.
+func WriteJSONOpts(w io.Writer, rows []Row, o Options) error {
+	rows = withPrompted(rows, o)
+	out := make([]jsonRow, 0, len(rows))
+	for _, r := range rows {
+		j := jsonRow{Key: r.Key, N: r.N, P50: r.P50, P95: r.P95, PrevN: r.PrevN, DeltaPct: r.DeltaPct}
+		if !o.HideWait {
+			ws := r.WaitShare
+			j.WaitShare = &ws
+		}
+		if o.Prompted != nil {
+			n := o.Prompted[r.Key]
+			j.Prompted = &n
+		}
+		out = append(out, j)
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(rows)
+	return enc.Encode(out)
 }
