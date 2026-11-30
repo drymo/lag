@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,5 +62,38 @@ func TestParseRunArgsRequiresCommand(t *testing.T) {
 	}
 	if _, _, err := parseRunArgs([]string{"-t", "x"}); err == nil {
 		t.Fatal("want error for missing --")
+	}
+}
+
+func TestClaudeCmdEmptyDirPrintsNotFound(t *testing.T) {
+	var b bytes.Buffer
+	code := claudeCmd([]string{"--dir", filepath.Join(t.TempDir(), "none")}, &b)
+	if code != 0 || !strings.Contains(b.String(), "no Claude Code logs found at") {
+		t.Fatalf("code=%d out=%q", code, b.String())
+	}
+}
+
+func TestClaudeCmdRejectsBadBy(t *testing.T) {
+	var b bytes.Buffer
+	if code := claudeCmd([]string{"--by", "nope", "--dir", t.TempDir()}, &b); code != 2 {
+		t.Fatalf("code=%d", code)
+	}
+}
+
+func TestClaudeCmdEndToEnd(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "proj")
+	os.MkdirAll(dir, 0o755)
+	t0 := time.Now().Add(-time.Hour).UTC()
+	use := fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"go test --secret-arg-xyz"}}]}}`, t0.Format(time.RFC3339Nano))
+	res := fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}`, t0.Add(3*time.Second).Format(time.RFC3339Nano))
+	os.WriteFile(filepath.Join(dir, "s.jsonl"), []byte(use+"\n"+res+"\n"), 0o644)
+	var b bytes.Buffer
+	if code := claudeCmd([]string{"--dir", root}, &b); code != 0 {
+		t.Fatalf("code=%d", code)
+	}
+	out := b.String()
+	if !strings.Contains(out, "Bash") || strings.Contains(out, "WAIT") || strings.Contains(out, "secret-arg-xyz") {
+		t.Fatalf("bad output:\n%s", out)
 	}
 }

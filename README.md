@@ -48,6 +48,32 @@ go env GOOS  1     180ms  180ms  n/a     5%
 | CHANGE | P50 against the previous window of the same length; `n/a` when there is no previous data |
 | WAIT | Share of wall time not spent on CPU (user plus system), averaged per run |
 
+## Measure Claude Code
+
+If an agent runs your commands, `lag run` can't wrap them. `lag claude` reads the Claude Code session logs in `~/.claude/projects` and reports how long each tool call took.
+
+```
+lag claude [--since 7d] [--by tool|cmd] [--dir PATH] [--json]
+```
+
+Sample output (`lag claude --since 30d`, top rows):
+
+```
+KEY         RUNS  P50    P95      CHANGE  PROMPTED
+PowerShell  141   3.71s  197.79s  -73%    0
+Bash        1486  1.17s  105.43s  -11%    0
+Agent       87    606ms  20.26s   -98%    0
+Edit        378   110ms  1.26s    -97%    0
+```
+
+- Duration is the time between the `tool_use` row and its `tool_result` row.
+- `--by cmd` splits `Bash` and `PowerShell` by the first word of the command, after skipping a leading `cd` or `Set-Location` and `VAR=value` prefixes. Shell keywords such as `for` and variables such as `$o` appear as their own keys.
+- Calls you approved by hand (permission source other than `config`) don't enter p50 and p95, because the wait includes your reaction time. They count in `PROMPTED`.
+- `AskUserQuestion` and rejected calls are excluded.
+- `lag claude` never prints a WAIT column, because the logs have no CPU data.
+- `lag claude` reads only timestamps, tool names, permission decisions, and the first word of a command. It never prints or stores prompts, arguments, or output.
+- The log format is undocumented and can change.
+
 ## Where data lives
 
 `lag` appends one JSON line per run to `<user config dir>/lag/runs.jsonl`. Set `LAG_FILE` to use another path. Nothing leaves your machine.

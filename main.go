@@ -5,10 +5,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"time"
 
+	"github.com/drymo/lag/internal/claudelog"
 	"github.com/drymo/lag/internal/report"
 	"github.com/drymo/lag/internal/runner"
 	"github.com/drymo/lag/internal/store"
@@ -17,6 +19,8 @@ import (
 const usage = `usage:
   lag run [-t TAG] -- CMD [ARGS...]   run CMD and record its timing
   lag report [--since 7d] [--json]    show p50 and p95 per tag or command
+  lag claude [--since 7d] [--by tool|cmd] [--dir PATH] [--json]
+                                      show p50 and p95 of Claude Code tool calls
 `
 
 func main() { os.Exit(run(os.Args[1:])) }
@@ -29,6 +33,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "run":
 		return runCmd(args[1:])
+	case "claude":
+		return claudeCmd(args[1:], os.Stdout)
 	case "report":
 		return reportCmd(args[1:])
 	default:
@@ -124,4 +130,49 @@ func runCmd(args []string) int {
 		return 1
 	}
 	return rec.Exit
+}
+
+// claudeCmd reports tool-call latency from Claude Code session logs.
+func claudeCmd(args []string, stdout io.Writer) int {
+	fs := flag.NewFlagSet("claude", flag.ContinueOnError)
+	since := fs.String("since", "7d", "window, such as 7d, 36h, or 90m")
+	by := fs.String("by", "tool", "group by tool or cmd")
+	dir := fs.String("dir", claudelog.DefaultRoot(), "Claude Code log root")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *by != "tool" && *by != "cmd" {
+		fmt.Fprintf(os.Stderr, "lag: --by must be tool or cmd, got %q\n", *by)
+		return 2
+	}
+	window, err := report.ParseSince(*since)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lag: %v\n", err)
+		return 2
+	}
+	now := time.Now()
+	calls, err := claudelog.Load(*dir, now.Add(-2*window))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lag: %v\n", err)
+		return 1
+	}
+	if len(calls) == 0 {
+		if _, statErr := os.Stat(*dir); statErr != nil {
+			fmt.Fprintf(stdout, "no Claude Code logs found at %s\n", *dir)
+			return 0
+		}
+	}
+	recs, prompted := claudelog.Group(calls, *by)
+	rows := report.Build(recs, now, window)
+	opts := report.Options{HideWait: true, Prompted: prompted}
+	if *asJSON {
+		if err := report.WriteJSONOpts(stdout, rows, opts); err != nil {
+			fmt.Fprintf(os.Stderr, "lag: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	report.WriteTextOpts(stdout, rows, opts)
+	return 0
 }
