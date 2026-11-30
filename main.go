@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"time"
 
 	"github.com/drymo/lag/internal/claudelog"
@@ -157,11 +158,9 @@ func claudeCmd(args []string, stdout io.Writer) int {
 		fmt.Fprintf(os.Stderr, "lag: %v\n", err)
 		return 1
 	}
-	if len(calls) == 0 {
-		if _, statErr := os.Stat(*dir); statErr != nil {
-			fmt.Fprintf(stdout, "no Claude Code logs found at %s\n", *dir)
-			return 0
-		}
+	if files, _ := filepath.Glob(filepath.Join(*dir, "*", "*.jsonl")); len(files) == 0 {
+		fmt.Fprintf(stdout, "no Claude Code logs found at %s\n", *dir)
+		return 0
 	}
 	recs, prompted := claudelog.Group(calls, *by)
 	rows := report.Build(recs, now, window)

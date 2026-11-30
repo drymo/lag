@@ -97,3 +97,11 @@ func TestClaudeCmdEndToEnd(t *testing.T) {
 		t.Fatalf("bad output:\n%s", out)
 	}
 }
+
+func TestClaudeCmdExistingEmptyDirPrintsNotFound(t *testing.T) {
+	var b bytes.Buffer
+	code := claudeCmd([]string{"--dir", t.TempDir()}, &b)
+	if code != 0 || !strings.Contains(b.String(), "no Claude Code logs found at") {
+		t.Fatalf("code=%d out=%q", code, b.String())
+	}
+}
